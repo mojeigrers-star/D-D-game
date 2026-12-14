@@ -514,6 +514,48 @@ body { font-family: 'IM Fell English', serif; color: var(--ink); display: flex; 
 /* ═══════════════════════════════════════════════════
    NOTIFICATION
 ═══════════════════════════════════════════════════ */
+/* ===== COMBAT OVERLAY ===== */
+#combatOverlay{position:fixed;inset:58px 0 0 0;z-index:120;display:none;align-items:center;justify-content:center;background:rgba(10,8,4,.72);backdrop-filter:blur(2px);padding:18px;}
+#combatOverlay.show{display:flex;}
+.combat-panel{width:min(1100px,96vw);max-height:calc(100vh - 90px);overflow:auto;background:linear-gradient(180deg,#2a2114 0%,#1a140d 100%);border:2px solid var(--parch-dark);box-shadow:0 0 0 2px rgba(184,146,42,.25),0 20px 60px rgba(0,0,0,.7);border-radius:4px;color:var(--parch);padding:16px;}
+.combat-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid rgba(184,146,42,.35);padding-bottom:10px;margin-bottom:12px;}
+.combat-title{font-family:'Cinzel Decorative',cursive;color:var(--gold-bright);font-size:20px;letter-spacing:2px;}
+.combat-sub{color:var(--ink-faint);font-size:11px;margin-top:4px;font-family:'Cinzel',serif;letter-spacing:1px;}
+.combat-badge{padding:6px 10px;border:1px solid var(--parch-dark);color:var(--parch2);font-family:'Cinzel',serif;font-size:10px;letter-spacing:1px;background:rgba(0,0,0,.2);white-space:nowrap;}
+.combat-body{display:grid;grid-template-columns:280px 1fr 280px;gap:14px;}
+.combat-col{background:rgba(232,217,176,.04);border:1px solid rgba(138,106,48,.45);padding:10px;min-width:0;}
+.combat-col-title{font-family:'Cinzel',serif;font-size:10px;letter-spacing:2px;color:var(--gold2);margin-bottom:8px;text-transform:uppercase;}
+.enemy-portrait{width:100%;aspect-ratio:1/1;object-fit:contain;background:radial-gradient(circle at 50% 35%, rgba(232,217,176,.12), rgba(0,0,0,.35));border:1px solid rgba(138,106,48,.5);display:block;}
+.enemy-name{font-family:'Cinzel',serif;color:var(--parch);font-size:16px;margin-top:8px;text-align:center;}
+.enemy-meta{font-size:11px;color:var(--ink-faint);text-align:center;margin-top:2px;}
+.turn-order{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+.turn-pill{padding:4px 8px;border:1px solid rgba(138,106,48,.5);font-size:10px;font-family:'Cinzel',serif;color:var(--parch3);background:rgba(0,0,0,.2);}
+.turn-pill.active{border-color:var(--gold-bright);color:var(--gold-bright);box-shadow:0 0 10px rgba(212,170,68,.2);background:rgba(184,146,42,.12);}
+.turn-pill.dead{opacity:.45;text-decoration:line-through;}
+.combat-list{display:flex;flex-direction:column;gap:8px;}
+.combatant{border:1px solid rgba(138,106,48,.35);padding:8px;background:rgba(0,0,0,.18);}
+.combatant.active{border-color:var(--gold-bright);box-shadow:inset 0 0 0 1px rgba(212,170,68,.25);}
+.combatant.dead{opacity:.55;}
+.combatant-top{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:5px;}
+.combatant-name{font-family:'Cinzel',serif;font-size:12px;color:var(--parch);}
+.combatant-hpnum{font-size:11px;color:var(--parch3);}
+.hp-track{height:8px;background:rgba(0,0,0,.35);border:1px solid rgba(138,106,48,.45);}
+.hp-fill{height:100%;background:linear-gradient(90deg,#7a1f1f,#c44444);width:100%;transition:width .2s;}
+.hp-fill.player{background:linear-gradient(90deg,#6a4a10,#d4aa44);}
+.combat-log{height:220px;overflow:auto;background:rgba(0,0,0,.25);border:1px solid rgba(138,106,48,.35);padding:8px;font-size:12px;line-height:1.45;color:var(--parch2);}
+.combat-log-entry{padding:3px 0;border-bottom:1px dashed rgba(138,106,48,.2);}
+.combat-log-entry:last-child{border-bottom:none;}
+.combat-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid rgba(184,146,42,.25);}
+.combat-actions select{background:#1a140d;color:var(--parch);border:1px solid var(--parch-dark);padding:8px 10px;font-family:'IM Fell English',serif;min-width:220px;}
+.combat-btn{font-family:'Cinzel',serif;font-size:11px;letter-spacing:1px;padding:9px 16px;border:1px solid var(--parch-dark);background:rgba(232,217,176,.08);color:var(--parch);cursor:pointer;border-radius:2px;}
+.combat-btn:hover:not(:disabled){background:rgba(184,146,42,.18);border-color:var(--gold-bright);color:var(--gold-bright);}
+.combat-btn:disabled{opacity:.45;cursor:not-allowed;}
+.combat-btn.primary{border-color:var(--gold-seal);color:var(--gold-bright);}
+.combat-status{margin-left:auto;font-size:12px;color:var(--parch3);font-style:italic;}
+.combat-end-banner{margin-top:10px;padding:10px;border:1px solid var(--gold-seal);background:rgba(184,146,42,.1);color:var(--gold2);font-family:'Cinzel',serif;font-size:12px;display:none;}
+.combat-end-banner.show{display:block;}
+@media (max-width: 980px){.combat-body{grid-template-columns:1fr;}.combat-log{height:160px;}}
+
 #notif {
   position: fixed; bottom: 160px; left: 50%;
   transform: translateX(-50%) translateY(60px);
@@ -719,6 +761,7 @@ body { font-family: 'IM Fell English', serif; color: var(--ink); display: flex; 
     <div class="multi-badge">⚔ Multiplayer</div>
     <button class="hbtn" onclick="openInv()">📦 Inventory</button>
     <button class="hbtn" id="newIslandBtnHud" onclick="generateNewIsland()" style="display:none">🗺 New Map</button>
+    <button class="hbtn" id="startCombatBtn" onclick="openCombatStart()" style="display:none">? Combat</button>
     <button class="hbtn danger" onclick="leaveRealm()">✕ Leave</button>
   </div>
 </div>
@@ -797,6 +840,59 @@ body { font-family: 'IM Fell English', serif; color: var(--ink); display: flex; 
   <div id="partyToggle" onclick="toggleParty()">
     <span class="pt-icon">‹</span>
     <span class="pt-label">Party</span>
+  </div>
+</div>
+
+<!-- COMBAT OVERLAY -->
+<div id="combatOverlay" aria-hidden="true">
+  <div class="combat-panel">
+    <div class="combat-head">
+      <div>
+        <div class="combat-title">? Combat Encounter</div>
+        <div class="combat-sub" id="combatSub">Awaiting battle...</div>
+      </div>
+      <div class="combat-badge" id="combatRoundBadge">Round 1</div>
+    </div>
+    <div class="combat-body">
+      <div class="combat-col">
+        <div class="combat-col-title">Enemy</div>
+        <img id="combatEnemyImg" class="enemy-portrait" src="" alt="Enemy">
+        <div class="enemy-name" id="combatEnemyName">-</div>
+        <div class="enemy-meta" id="combatEnemyMeta"></div>
+      </div>
+      <div class="combat-col">
+        <div class="combat-col-title">Turn Order</div>
+        <div class="turn-order" id="combatTurnOrder"></div>
+        <div class="combat-col-title">Combatants</div>
+        <div class="combat-list" id="combatantList"></div>
+      </div>
+      <div class="combat-col">
+        <div class="combat-col-title">Combat Log</div>
+        <div class="combat-log" id="combatLog"></div>
+        <div class="combat-end-banner" id="combatEndBanner"></div>
+      </div>
+    </div>
+    <div class="combat-actions">
+      <label style="font-size:11px;color:var(--ink-faint);font-family:'Cinzel',serif;">Target</label>
+      <select id="combatTarget"></select>
+      <button class="combat-btn primary" id="combatAttackBtn" onclick="combatAttack()">? Attack</button>
+      <button class="combat-btn" id="combatFleeBtn" onclick="combatFlee()">?? Flee</button>
+      <button class="combat-btn" id="combatCloseBtn" onclick="closeCombatOverlay()" style="display:none">Close</button>
+      <div class="combat-status" id="combatStatus">Waiting...</div>
+    </div>
+  </div>
+</div>
+
+<!-- COMBAT START (host test) -->
+<div id="combatStartOverlay" style="display:none;position:fixed;inset:0;z-index:130;background:rgba(10,8,4,.6);align-items:center;justify-content:center;">
+  <div style="width:min(420px,92vw);background:linear-gradient(180deg,#2a2114,#1a140d);border:2px solid var(--parch-dark);padding:16px;color:var(--parch);box-shadow:0 20px 50px rgba(0,0,0,.7);">
+    <div style="font-family:'Cinzel Decorative',cursive;color:var(--gold-bright);font-size:18px;margin-bottom:10px;">Start Combat (Host)</div>
+    <div style="font-size:12px;color:var(--parch3);margin-bottom:10px;">Test encounter. Choose an enemy from <code>enemy_pictures</code>.</div>
+    <select id="combatEnemySelect" style="width:100%;background:#1a140d;color:var(--parch);border:1px solid var(--parch-dark);padding:9px 10px;font-family:'IM Fell English',serif;margin-bottom:12px;"></select>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="combat-btn" onclick="closeCombatStart()">Cancel</button>
+      <button class="combat-btn primary" onclick="startCombatFromUi()">Start</button>
+    </div>
   </div>
 </div>
 
@@ -932,22 +1028,39 @@ function hasMapItem() {
 /* ═══════════════════════════════════════════════════════
    HUD INIT
 ═══════════════════════════════════════════════════════ */
+/* ???????????????????????????????????????????????????????
+   HUD INIT / REFRESH
+??????????????????????????????????????????????????????? */
 function applyHud() {
   document.getElementById('hudAvatar').textContent = charIcon();
   document.getElementById('hudName').textContent   = user;
-  document.getElementById('hudSub').textContent    = `Lv.${stats.level} ${cap(character.race)} ${cap(character.class)}`;
+  document.getElementById('hudSub').textContent    = `Lv.${stats.level||1} ${cap(character.race)} ${cap(character.class)}`;
+  document.getElementById('statGold').textContent  = stats.gold || 0;
+  document.getElementById('valXp').textContent     = `${stats.xp||0}/${stats.xpMax||100}`;
+  document.getElementById('barXp').style.width     = ((stats.xp||0)/(stats.xpMax||100)*100) + '%';
+  const hpMax = Number(stats.hpMax) || Math.max(1, (stats.con||10)*5);
+  const hpVal = Number.isFinite(Number(stats.hp)) ? Math.max(0, Math.min(hpMax, Number(stats.hp))) : hpMax;
+  document.getElementById('valHp').textContent = `${hpVal}/${hpMax}`;
+  document.getElementById('barHp').style.width = Math.max(0, Math.min(100, (hpVal / Math.max(1,hpMax))*100)) + '%';
+  const mp = (stats.int||10)*3;
+  document.getElementById('valMp').textContent = `${mp}/${mp}`;
+  document.getElementById('barMp').style.width = '100%';
+  document.getElementById('statAC').textContent  = 10 + Math.floor(((stats.dex||10)-10)/2);
+  document.getElementById('statSpd').textContent = character.race === 'dwarf' ? 25 : 30;
 }
 applyHud();
-document.getElementById('statGold').textContent  = stats.gold || 0;
-document.getElementById('valXp').textContent     = `${stats.xp||0}/${stats.xpMax||100}`;
-document.getElementById('barXp').style.width     = ((stats.xp||0)/(stats.xpMax||100)*100) + '%';
-const hp = (stats.con||10)*5;
-document.getElementById('valHp').textContent = `${hp}/${hp}`;
-const mp = (stats.int||10)*3;
-document.getElementById('valMp').textContent = `${mp}/${mp}`;
-document.getElementById('statAC').textContent  = 10 + Math.floor(((stats.dex||10)-10)/2);
-document.getElementById('statSpd').textContent = character.race === 'dwarf' ? 25 : 30;
-if (isHost) document.getElementById('newIslandBtnHud').style.display = 'inline-block';
+if (isHost) {
+  document.getElementById('newIslandBtnHud').style.display = 'inline-block';
+  const cb = document.getElementById('startCombatBtn'); if (cb) cb.style.display = 'inline-block';
+}
+
+async function refreshHudFromServer() {
+  try {
+    await charUtilsSyncFromServer(user);
+    hydratePlayerState();
+    applyHud();
+  } catch (e) { console.error('HUD refresh failed', e); }
+}
 
 /* ═══════════════════════════════════════════════════════
    BIOMES — PARCHMENT PALETTE
@@ -1936,6 +2049,203 @@ function toggleParty() {
 /* ═══════════════════════════════════════════════════════
    SOCKET.IO
 ═══════════════════════════════════════════════════════ */
+/* ???????????????????????????????????????????????????????
+   COMBAT (server-authoritative)
+   Player combatant ID format is confirmed from server.js:
+   players are created as id = `p:${username}` (and enemies e:<enemyId>:<n>)
+??????????????????????????????????????????????????????? */
+let combatState = null;
+let combatEnded = false;
+
+const ENEMY_OPTIONS = [
+  { id:'goblin_club',  name:'Goblin (Club)' },
+  { id:'goblin_sword', name:'Goblin (Sword)' },
+  { id:'skeleton',     name:'Skeleton' },
+  { id:'zombie',       name:'Zombie' },
+  { id:'orc',          name:'Orc' },
+  { id:'dark_elf',     name:'Dark Elf' },
+  { id:'troll',        name:'Troll' },
+  { id:'demon',        name:'Demon' },
+  { id:'lich_king',    name:'Lich King' },
+  { id:'dragon_lord',  name:'Dragon Lord' },
+  { id:'titan_golem',  name:'Titan Golem' },
+];
+
+function myCombatantId() { return 'p:' + user; } // matches server.js: id = `p:${p.username}`
+function isMyCombatTurn() { return !!(combatState && combatState.active && combatState.currentTurnId === myCombatantId()); }
+function combatantById(id) { return (combatState?.combatants || []).find(c => c.id === id) || null; }
+function livingEnemiesFromState(state) { return (state?.combatants || []).filter(c => c.type === 'enemy' && c.alive); }
+
+function ensureEnemySelect() {
+  const sel = document.getElementById('combatEnemySelect');
+  if (!sel || sel.options.length) return;
+  ENEMY_OPTIONS.forEach(e => { const o=document.createElement('option'); o.value=e.id; o.textContent=e.name; sel.appendChild(o); });
+}
+function openCombatStart() {
+  if (!isHost) return;
+  ensureEnemySelect();
+  const el = document.getElementById('combatStartOverlay');
+  el.style.display = 'flex';
+}
+function closeCombatStart() { const el=document.getElementById('combatStartOverlay'); if(el) el.style.display='none'; }
+function startCombatFromUi() {
+  if (!socket) { showNotif('Not connected.', true); return; }
+  const enemyId = document.getElementById('combatEnemySelect')?.value || 'goblin_club';
+  socket.emit('start-combat', { enemyId });
+  closeCombatStart();
+}
+
+function openCombatOverlay() {
+  const el = document.getElementById('combatOverlay');
+  if (el) el.classList.add('show');
+  document.getElementById('combatCloseBtn').style.display = 'none';
+  document.getElementById('combatEndBanner').classList.remove('show');
+  document.getElementById('combatEndBanner').textContent = '';
+  combatEnded = false;
+}
+function closeCombatOverlay() {
+  // During active combat overlay must not close manually; only after combat-end.
+  if (combatState && combatState.active && !combatEnded) return;
+  const el = document.getElementById('combatOverlay');
+  if (el) el.classList.remove('show');
+}
+
+function setCombatStatus(text) { const el=document.getElementById('combatStatus'); if(el) el.textContent=text; }
+
+function renderCombat(state) {
+  if (!state) return;
+  combatState = state;
+  openCombatOverlay();
+
+  document.getElementById('combatRoundBadge').textContent = 'Round ' + (state.round || 1);
+  const me = combatantById(myCombatantId());
+  const myTurn = isMyCombatTurn();
+  document.getElementById('combatSub').textContent = state.active
+    ? (myTurn ? 'Your turn. Choose an action.' : ('Waiting for ' + ((combatantById(state.currentTurnId)||{}).name || 'next combatant') + '...'))
+    : 'Combat resolved.';
+
+  // Enemy portrait/meta: show current target enemy if selected, else first living enemy, else first enemy
+  const targetSel = document.getElementById('combatTarget');
+  const prevTarget = targetSel.value;
+  const enemies = (state.combatants || []).filter(c => c.type === 'enemy');
+  const livingEnemies = enemies.filter(c => c.alive);
+  let selectedTarget = livingEnemies.find(e => e.id === prevTarget) || livingEnemies[0] || enemies[0] || null;
+
+  // Rebuild target select with ONLY living enemies
+  targetSel.innerHTML = '';
+  livingEnemies.forEach(e => {
+    const o = document.createElement('option');
+    o.value = e.id;
+    o.textContent = e.name + ' (' + e.hp + '/' + e.maxHp + ' HP)';
+    targetSel.appendChild(o);
+  });
+  if (!livingEnemies.length) {
+    const o = document.createElement('option'); o.value=''; o.textContent='No living enemies'; targetSel.appendChild(o);
+  }
+  // Auto-select first living enemy (or keep previous if still alive)
+  if (selectedTarget && livingEnemies.some(e => e.id === selectedTarget.id)) targetSel.value = selectedTarget.id;
+  else if (livingEnemies[0]) targetSel.value = livingEnemies[0].id;
+  selectedTarget = combatantById(targetSel.value) || livingEnemies[0] || enemies[0] || null;
+
+  const portrait = document.getElementById('combatEnemyImg');
+  if (selectedTarget && selectedTarget.image) { portrait.src = selectedTarget.image; portrait.alt = selectedTarget.name; portrait.style.visibility='visible'; }
+  else { portrait.removeAttribute('src'); portrait.alt=''; portrait.style.visibility='hidden'; }
+  document.getElementById('combatEnemyName').textContent = selectedTarget ? selectedTarget.name : '-';
+  document.getElementById('combatEnemyMeta').textContent = selectedTarget ? ('HP ' + selectedTarget.hp + '/' + selectedTarget.maxHp + ' ? AC ' + selectedTarget.ac + (selectedTarget.alive ? '' : ' ? Defeated')) : '';
+
+  // Turn order
+  const order = document.getElementById('combatTurnOrder');
+  order.innerHTML = '';
+  (state.turnOrder || []).forEach(id => {
+    const c = combatantById(id); if (!c) return;
+    const pill = document.createElement('div');
+    pill.className = 'turn-pill' + (state.currentTurnId === id ? ' active' : '') + ((!c.alive || c.fled) ? ' dead' : '');
+    pill.textContent = (c.type === 'player' ? '?? ' : '?? ') + c.name;
+    order.appendChild(pill);
+  });
+
+  // Combatant cards (players first, then enemies)
+  const list = document.getElementById('combatantList');
+  list.innerHTML = '';
+  const ordered = (state.combatants || []).slice().sort((a,b) => (a.type === b.type ? 0 : a.type === 'player' ? -1 : 1));
+  ordered.forEach(c => {
+    const row = document.createElement('div');
+    row.className = 'combatant' + (state.currentTurnId === c.id ? ' active' : '') + ((!c.alive || c.fled) ? ' dead' : '');
+    const hpPct = Math.max(0, Math.min(100, (Number(c.hp)||0) / Math.max(1, Number(c.maxHp)||1) * 100));
+    const tag = c.fled ? ' (fled)' : (!c.alive ? ' (down)' : '');
+    row.innerHTML = `<div class="combatant-top"><div class="combatant-name">${c.type==='player'?'??':'??'} ${c.name}${tag}</div><div class="combatant-hpnum">${c.hp}/${c.maxHp} HP</div></div><div class="hp-track"><div class="hp-fill ${c.type==='player'?'player':''}" style="width:${hpPct}%"></div></div>`;
+    list.appendChild(row);
+  });
+
+  // Log
+  const logEl = document.getElementById('combatLog');
+  const entries = (state.log || []).slice(-30);
+  logEl.innerHTML = entries.map(e => `<div class="combat-log-entry">${(e.text || '')}</div>`).join('');
+  logEl.scrollTop = logEl.scrollHeight;
+
+  // Action buttons active only on your turn and while active
+  const canAct = myTurn && !combatEnded && state.active && me && me.alive && !me.fled;
+  document.getElementById('combatAttackBtn').disabled = !canAct || livingEnemies.length === 0;
+  document.getElementById('combatFleeBtn').disabled = !canAct;
+  targetSel.disabled = !canAct || livingEnemies.length === 0;
+  setCombatStatus(canAct ? 'Your turn!' : (state.active ? 'Waiting for turn...' : 'Combat finished.'));
+
+  // Keep enemy portrait in sync when target changes
+  targetSel.onchange = () => { const t = combatantById(targetSel.value); if (t) { document.getElementById('combatEnemyImg').src = t.image || ''; document.getElementById('combatEnemyName').textContent = t.name; document.getElementById('combatEnemyMeta').textContent = 'HP ' + t.hp + '/' + t.maxHp + ' ? AC ' + t.ac + (t.alive ? '' : ' ? Defeated'); } };
+}
+
+function combatAttack() {
+  if (!socket || !isMyCombatTurn() || !combatState || !combatState.active || combatEnded) return;
+  const targetId = document.getElementById('combatTarget').value;
+  const target = combatantById(targetId);
+  if (!target || target.type !== 'enemy' || !target.alive) { showNotif('Choose a living enemy target.', true); return; }
+  socket.emit('combat-action', { action: 'attack', targetId });
+}
+function combatFlee() {
+  if (!socket || !isMyCombatTurn() || !combatState || !combatState.active || combatEnded) return;
+  socket.emit('combat-action', { action: 'flee' });
+}
+
+function handleCombatUpdate(payload) {
+  const state = payload?.combat || payload;
+  if (!state) return;
+  renderCombat(state);
+}
+async function handleCombatEnd(payload) {
+  const state = payload?.combat || combatState;
+  if (state) { state.active = false; renderCombat(state); }
+  combatEnded = true;
+  combatState = state || combatState;
+  const result = payload?.result;
+  const rewards = payload?.rewards || {};
+  const mine = rewards[user];
+  const banner = document.getElementById('combatEndBanner');
+  let msg = '';
+  if (result === 'victory') {
+    const xp = mine?.xp ?? 0;
+    const gold = mine?.gold ?? 0;
+    msg = 'Victory! Rewards: +' + xp + ' XP, +' + gold + ' gold.';
+    showNotif('Victory! +' + xp + ' XP, +' + gold + ' gold');
+  } else if (result === 'defeat') {
+    msg = 'Defeat. You recover to 50% HP.';
+    showNotif('Defeat... restored to 50% HP.', true);
+  } else {
+    msg = 'Combat ended.';
+    showNotif('Combat ended.');
+  }
+  banner.textContent = msg;
+  banner.classList.add('show');
+  document.getElementById('combatCloseBtn').style.display = 'inline-block';
+  document.getElementById('combatAttackBtn').disabled = true;
+  document.getElementById('combatFleeBtn').disabled = true;
+  document.getElementById('combatTarget').disabled = true;
+  setCombatStatus('Combat finished.');
+  await refreshHudFromServer();
+}
+
+/* ???????????????????????????????????????????????????????
+   SOCKET.IO
+??????????????????????????????????????????????????????? */
 let socket=null, partyPlayers=[];
 function connectSocket() {
   try {
@@ -1954,6 +2264,8 @@ function connectSocket() {
       partyPlayers=room.players||[];
       renderPartyList(room);
       if(room.mapSeed&&!isHost) rebuildWorld(room.mapSeed);
+      // If server includes combat state on rejoin, restore overlay. (Client also handles combat-update anytime.)
+      if (room.combat) handleCombatUpdate({ combat: room.combat });
     });
     socket.on('player-list-updated',room=>{
       const newP=room.players||[];
@@ -1967,16 +2279,19 @@ function connectSocket() {
     });
     socket.on('map-seed',({seed})=>{
       rebuildWorld(seed);
-      typeNarr('The realm shifts around your party. A new island rises from the mists — uncharted, unmapped.');
+      typeNarr('The realm shifts around your party. A new island rises from the mists ? uncharted, unmapped.');
     });
     socket.on('kicked',()=>{ showNotif('You have been removed from the realm.',true); setTimeout(()=>window.location.href='mode-select.html',2200); });
     socket.on('party-chat',({username:who,message})=>{ addChatMsg(who,message,who===user); });
+
+    // Combat events (server-authoritative)
+    socket.on('combat-update', (payload) => { handleCombatUpdate(payload); });
+    socket.on('combat-end', (payload) => { handleCombatEnd(payload); });
+    socket.on('combat-error', (payload) => { showNotif((payload && payload.error) ? payload.error : 'Combat error', true); });
   } catch(e) {
     document.getElementById('connText').textContent='Offline mode';
   }
-}
-
-function renderPartyList(room) {
+}function renderPartyList(room) {
   const list=document.getElementById('partyList');
   const players=room.players||[];
   document.getElementById('partyHdrSub').textContent=`${players.length} adventurer${players.length!==1?'s':''} · Code: ${room.code||'????'}`;

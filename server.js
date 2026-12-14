@@ -279,6 +279,7 @@ function emitCombatUpdate(code, extra = {}) {
 }
 function clearCombatTimer(room) {
     if (room && room.combat && room.combat.turnTimer) { clearTimeout(room.combat.turnTimer); room.combat.turnTimer = null; }
+    if (room && room.combat && room.combat.pauseTimer) { clearTimeout(room.combat.pauseTimer); room.combat.pauseTimer = null; }
 }
 function livingEnemies(combat) { return combat.turnOrder.map(id => combat.combatants[id]).filter(c => c && c.type === 'enemy' && c.alive); }
 function activePlayers(combat) { return combat.turnOrder.map(id => combat.combatants[id]).filter(c => c && c.type === 'player' && c.alive && !c.fled); }
@@ -307,6 +308,8 @@ async function endCombat(code, result) {
     const combat = room.combat;
     clearCombatTimer(room);
     combat.active = false;
+    combat.paused = null;
+    combat.pausedAt = null;
 
     const rewards = {};
     const playerCombatants = Object.values(combat.combatants).filter(c => c.type === 'player');
@@ -336,11 +339,16 @@ async function endCombat(code, result) {
             } catch (e) { console.error('Combat defeat save failed for', p.username, e); }
         }
     }
+    // 'aborted' (all players offline too long): no rewards, no HP penalty.
 
     const summary = { result, rounds: combat.round, log: combat.log.slice(-50) };
     room.combat = null;
     io.to(code).emit('combat-end', { result, rewards, combat: combatPublicState({ combat }) || null, summary });
     console.log(`Room ${code} combat ended: ${result}`);
+}
+
+function connectedActivePlayers(combat) {
+    return activePlayers(combat).filter(c => isSocketConnected(c.socketId));
 }
 
 function scheduleTurn(code) {
@@ -366,6 +374,45 @@ function scheduleTurn(code) {
 
     const cur = currentCombatant(combat);
     if (!cur) { endCombat(code, 'defeat'); return; }
+
+    console.log('[combat turn]', {
+        code,
+        username: cur.username || cur.name,
+        socketId: cur.socketId || null,
+        connected: cur.type === 'player' ? isSocketConnected(cur.socketId) : 'enemy',
+        turn: cur.id,
+        round: combat.round,
+    });
+
+    // Pause when all active players are offline (do not let enemies act in empty room).
+    const connectedPlayers = connectedActivePlayers(combat);
+    if (connectedPlayers.length === 0) {
+        if (!combat.pausedAt) {
+            combat.pausedAt = Date.now();
+            combat.log.push({ type:'system', text:'All players are offline. Combat paused.', at:Date.now() });
+        }
+        combat.paused = 'all-offline';
+        const pausedMs = Date.now() - combat.pausedAt;
+        if (pausedMs >= 2 * 60 * 1000) {
+            combat.log.push({ type:'system', text:'Combat aborted after 2 minutes with no connected players.', at:Date.now() });
+            endCombat(code, 'aborted');
+            return;
+        }
+        emitCombatUpdate(code, { event:'combat-paused', reason:'all-offline', pausedMs, abortInMs: (2 * 60 * 1000) - pausedMs });
+        combat.pauseTimer = setTimeout(() => {
+            const r = rooms[code];
+            if (!r || !r.combat || !r.combat.active) return;
+            scheduleTurn(code);
+        }, 2000);
+        return;
+    }
+
+    // Resume from pause when a player is connected again.
+    if (combat.paused === 'all-offline') {
+        combat.paused = null;
+        combat.pausedAt = null;
+        combat.log.push({ type:'system', text:'A player reconnected. Combat resumes.', at:Date.now() });
+    }
 
     // offline player skipped immediately
     if (cur.type === 'player' && !isSocketConnected(cur.socketId)) {
@@ -579,6 +626,7 @@ io.on('connection', (socket) => {
                 socket.data.roomCode = code;
                 socket.data.username = username;
                 sessions[username] = { code, host: room.host };
+                syncCombatantSockets(room);
 
                 const readyList = Array.from(room.readyPlayers || []);
                 socket.emit('rejoined', {
@@ -587,6 +635,11 @@ io.on('connection', (socket) => {
                     mapSeed: room.mapSeed || null
                 });
                 io.to(code).emit('player-list-updated', safeRoomInfo(code));
+                if (room.combat && room.combat.active) {
+                    emitCombatUpdate(code, { event: 'player-rejoined', username });
+                    // Resume schedule loop if combat was paused waiting for players.
+                    setImmediate(() => scheduleTurn(code));
+                }
                 console.log(`${username} auto-rejoined started room ${code} via join-room`);
                 return;
             }
@@ -700,6 +753,7 @@ io.on('connection', (socket) => {
         socket.data.username = username;
 
         sessions[username] = { code, host: room.host };
+        syncCombatantSockets(room);
 
         const readyList = Array.from(room.readyPlayers || []);
         socket.emit('rejoined', {
@@ -709,6 +763,10 @@ io.on('connection', (socket) => {
         });
 
         io.to(code).emit('player-list-updated', safeRoomInfo(code));
+        if (room.combat && room.combat.active) {
+            emitCombatUpdate(code, { event: 'player-rejoined', username });
+            setImmediate(() => scheduleTurn(code));
+        }
 
         socket.emit('ready-update', {
             readyCount: room.readyPlayers.size,
@@ -919,31 +977,36 @@ io.on('connection', (socket) => {
         // deleted the session and made it impossible to rejoin a started game.
         if (room.started) {
             const existing = room.players.find(p => p.username === username);
-            if (existing) existing.socketId = null;
+            // Only clear socketId if this leaving socket is still the current one.
+            if (existing && existing.socketId === socket.id) {
+                existing.socketId = null;
+                syncCombatantSockets(room);
+                io.to(code).emit('player-list-updated', safeRoomInfo(code));
+                console.log(`${username} left started room ${code} - grace period started`);
 
-            io.to(code).emit('player-list-updated', safeRoomInfo(code));
+                setTimeout(() => {
+                    const r = rooms[code];
+                    if (!r) return;
+                    const p = r.players.find(p => p.username === username);
+                    if (p && p.socketId === null) {
+                        r.players = r.players.filter(p => p.username !== username);
+                        if (r.readyPlayers) r.readyPlayers.delete(username);
+                        delete sessions[username];
+                        if (r.players.length === 0) {
+                            delete rooms[code];
+                            console.log(`Room ${code} deleted (empty after leave grace period)`);
+                        } else {
+                            io.to(code).emit('player-list-updated', safeRoomInfo(code));
+                            console.log(`${username} permanently removed from room ${code} after leave grace period`);
+                        }
+                    }
+                }, 30000);
+            } else {
+                console.log(`${username} leave-room ignored for stale socket in started room ${code} (socket ${socket.id}, current ${existing?.socketId || null})`);
+            }
+
             socket.leave(code);
             socket.data.roomCode = null;
-            console.log(`${username} left started room ${code} — grace period started`);
-
-            setTimeout(() => {
-                const r = rooms[code];
-                if (!r) return;
-                const p = r.players.find(p => p.username === username);
-                if (p && p.socketId === null) {
-                    r.players = r.players.filter(p => p.username !== username);
-                    if (r.readyPlayers) r.readyPlayers.delete(username);
-                    delete sessions[username];
-                    if (r.players.length === 0) {
-                        delete rooms[code];
-                        console.log(`Room ${code} deleted (empty after leave grace period)`);
-                    } else {
-                        io.to(code).emit('player-list-updated', safeRoomInfo(code));
-                        console.log(`${username} permanently removed from room ${code} after leave grace period`);
-                    }
-                }
-            }, 30000);
-
             return;
         }
         // ===== END BUG FIX =====
@@ -989,31 +1052,38 @@ io.on('connection', (socket) => {
 
         if (room.started) {
             const existing = room.players.find(p => p.username === username);
-            // Mark as offline (null socketId) but keep in player list during grace period
-            if (existing) existing.socketId = null;
+            // Mark as offline only if THIS socket is still the active one.
+            // Prevents an old page/socket from nulling a newer rejoined socket.
+            if (existing && existing.socketId === socket.id) {
+                existing.socketId = null;
+                syncCombatantSockets(room);
 
-            // Emit update so clients see the player as offline
-            io.to(code).emit('player-list-updated', safeRoomInfo(code));
+                // Emit update so clients see the player as offline
+                io.to(code).emit('player-list-updated', safeRoomInfo(code));
 
-            setTimeout(() => {
-                const r = rooms[code];
-                if (!r) return;
-                const p = r.players.find(p => p.username === username);
-                if (p && p.socketId === null) {
-                    r.players = r.players.filter(p => p.username !== username);
-                    if (r.readyPlayers) r.readyPlayers.delete(username);
-                    delete sessions[username];
-                    if (r.players.length === 0) {
-                        delete rooms[code];
-                        console.log(`Room ${code} deleted (empty after grace period)`);
-                    } else {
-                        io.to(code).emit('player-list-updated', safeRoomInfo(code));
-                        console.log(`${username} permanently removed from room ${code} after grace period`);
+                setTimeout(() => {
+                    const r = rooms[code];
+                    if (!r) return;
+                    const p = r.players.find(p => p.username === username);
+                    if (p && p.socketId === null) {
+                        r.players = r.players.filter(p => p.username !== username);
+                        if (r.readyPlayers) r.readyPlayers.delete(username);
+                        delete sessions[username];
+                        if (r.players.length === 0) {
+                            delete rooms[code];
+                            console.log(`Room ${code} deleted (empty after grace period)`);
+                        } else {
+                            io.to(code).emit('player-list-updated', safeRoomInfo(code));
+                            console.log(`${username} permanently removed from room ${code} after grace period`);
+                        }
                     }
-                }
-            }, 30000);
+                }, 30000);
 
-            console.log(`${username} disconnected from started room ${code} — grace period started`);
+                console.log(`${username} disconnected from started room ${code} - grace period started`);
+            } else {
+                // Stale socket (old page after rejoin/navigation): do not touch room state.
+                console.log(`${username} stale disconnect ignored in started room ${code} (socket ${socket.id}, current ${existing?.socketId || null})`);
+            }
             return;
         }
 
