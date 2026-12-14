@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ruins - The Realm Awakens</title>
+  <link rel="stylesheet" href="shared-styles.css">
+  <style>
+    :root { --loc-accent:#b8a07a; --loc-bg:linear-gradient(160deg,#1a120a 0%,#080608 60%); --loc-glow:rgba(184,160,122,.18); }
+    body{background:#0c0904;}
+    .loc-hero{min-height:170px;background:linear-gradient(160deg,#1a140d 0%,#0c0906 60%,#080608 100%);border-bottom:1px solid #b8a07a44;display:flex;align-items:flex-end;padding:20px 24px 18px;position:relative;overflow:hidden;flex-shrink:0;}
+    .loc-hero::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse 60% 80% at 30% 50%,rgba(184,160,122,.18),transparent);pointer-events:none;}
+    .hero-icon{font-size:68px;margin-right:20px;filter:drop-shadow(0 0 20px #b8a07a66);flex-shrink:0;}
+    .hero-text{flex:1;position:relative;z-index:1;}
+    .hero-location-type{font-family:'Cinzel',serif;font-size:9px;color:var(--txt3);letter-spacing:3px;text-transform:uppercase;margin-bottom:4px;}
+    .hero-location-name{font-family:'Uncial Antiqua',cursive;color:#b8a07a;font-size:26px;letter-spacing:2px;text-shadow:0 0 24px #b8a07a55;line-height:1.1;}
+    .hero-desc{font-family:'Crimson Text',serif;font-style:italic;color:var(--txt2);font-size:13px;margin-top:6px;max-width:560px;line-height:1.55;}
+    .action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;}
+    .action-card{background:rgba(30,22,12,.7);border:1px solid rgba(74,56,32,.5);border-radius:4px;padding:12px;cursor:pointer;transition:all .2s;}
+    .action-card:hover{border-color:#b8a07a88;transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,0,0,.35);}
+    .action-icon{font-size:22px;margin-bottom:6px;}.action-name{font-family:'Cinzel',serif;font-size:11px;color:var(--txt);letter-spacing:1px;margin-bottom:4px;}.action-desc{font-size:10px;color:var(--txt3);line-height:1.5;}
+    .lore-box{background:rgba(0,0,0,.25);border:1px solid rgba(74,56,32,.4);border-radius:4px;padding:14px;margin-bottom:14px;font-family:'Crimson Text',serif;font-size:15px;line-height:1.7;color:var(--txt2);min-height:72px;}
+  </style>
+</head>
+<body>
+<div class="loc-ambience" id="ambience"></div>
+<div class="loc-wrap">
+  <header class="loc-header">
+    <button class="back-btn" onclick="window.location.href='game-multi.html'">&#8592; World Map</button>
+    <div class="loc-title-block">
+      <div class="loc-title" id="locTitle">Ruins</div>
+      <div class="loc-subtitle" id="locSubtitle">A place of interest in the realm</div>
+    </div>
+    <div class="loc-header-right">
+      <div class="gold-display">&#129689; <span class="gold-val" id="hudGold">0</span> gp</div>
+      <div class="time-badge" id="timeBadge">Day 1</div>
+    </div>
+  </header>
+  <div class="loc-hero">
+    <div class="hero-icon">???</div>
+    <div class="hero-text">
+      <div class="hero-location-type">Ruins</div>
+      <div class="hero-location-name" id="heroName">Ruins</div>
+      <div class="hero-desc" id="heroDesc">Broken stone and forgotten names.</div>
+    </div>
+  </div>
+  <div class="loc-body">
+    <aside class="char-panel">
+      <div class="char-portrait-wrap"><div class="char-portrait">???</div></div>
+      <div class="char-name" id="charName">Adventurer</div>
+      <div class="char-meta" id="charMeta">Human Fighter &bull; Level 1</div>
+      <div class="stat-block">
+        <div class="stat-row"><span class="stat-lbl">HP</span><div class="stat-bar-track"><div class="stat-bar-fill fill-hp" id="hpBar" style="width:100%"></div></div><span class="stat-val" id="hpVal">10/10</span></div>
+        <div class="stat-row"><span class="stat-lbl">XP</span><div class="stat-bar-track"><div class="stat-bar-fill fill-xp" id="xpBar" style="width:0%"></div></div><span class="stat-val" id="xpVal">0</span></div>
+      </div>
+      <div class="section-divider">Inventory</div>
+      <div class="inv-quick" id="invQuick"></div>
+      <div class="inv-gold-row">&#129689; <span id="sideGold">0</span> gold pieces</div>
+      <div class="section-divider" style="margin-top:14px">Actions</div>
+      <div class="action-list">
+        <button class="action-btn" onclick="doExplore()">&#128270; Explore</button>
+        <button class="action-btn" onclick="doRest()">&#9968;&#65039; Make Camp</button>
+        <button class="action-btn danger" onclick="window.location.href='game-multi.html'">&#8592; Leave</button>
+      </div>
+    </aside>
+    <main class="content-main">
+      <div class="tab-bar">
+        <button class="tab-btn active" onclick="switchTab('explore',this)">Explore</button>
+        <button class="tab-btn" onclick="switchTab('actions',this)">Actions</button>
+        <button class="tab-btn" onclick="switchTab('log',this)">Log</button>
+      </div>
+      <div class="tab-pane active" id="tab-explore">
+        <div class="lore-box" id="loreText">Crumbled arches and moss-choked halls hint at a place that once mattered. The silence feels watched.</div>
+        <div class="npc-block">
+          <div class="npc-avatar">???</div>
+          <div class="npc-body">
+            <div class="npc-name">Local Presence</div>
+            <div class="npc-role">Ruins &bull; ambient encounter</div>
+            <div class="npc-dialogue" id="npcLine">"Not every place welcomes travelers. Tread carefully."</div>
+          </div>
+        </div>
+      </div>
+      <div class="tab-pane" id="tab-actions">
+        <div class="action-grid">
+          <div class="action-card" onclick="doExplore()"><div class="action-icon">&#128270;</div><div class="action-name">Search the Area</div><div class="action-desc">Look around for clues, loot, or danger.</div></div>
+          <div class="action-card" onclick="doRest()"><div class="action-icon">&#9968;&#65039;</div><div class="action-name">Make Camp</div><div class="action-desc">Take a short rest and recover a little strength.</div></div>
+          <div class="action-card" onclick="logEvent('You mark this place on your mental map.','gold')"><div class="action-icon">&#128506;</div><div class="action-name">Mark Location</div><div class="action-desc">Record this spot for later.</div></div>
+        </div>
+      </div>
+      <div class="tab-pane" id="tab-log">
+        <div class="lore-box" style="font-style:normal;font-size:12px;color:var(--txt3)">Recent events at this location.</div>
+        <div class="event-log" id="eventLog"><div class="event-line gold">You arrive at ruins.</div></div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+const Core=(()=>{const K='dnd_save';const LK={char:u=>'dnd_character_'+u,stats:u=>'dnd_stats_'+u,inv:u=>'dnd_inventory_'+u};let _s=null;
+function def(n){return{name:n||'Adventurer',race:'human',class:'fighter',level:1,xp:0,hp:10,maxHp:10,gold:10,stats:{str:10,dex:10,con:10,int:10,wis:10,cha:10},inventory:Array(24).fill(null),world:{day:1}}}
+function load(){const u=localStorage.getItem('dnd_user');if(!u){window.location.href='index.html';return null;}
+  let c={};try{c=JSON.parse(localStorage.getItem(LK.char(u))||'{}');}catch{} let st={};try{st=JSON.parse(localStorage.getItem(LK.stats(u))||'{}');}catch{} let inv=[];try{inv=JSON.parse(localStorage.getItem(LK.inv(u))||'[]');}catch{}
+  const d=def(u); _s={player:{...d,...c,...st,stats:{...d.stats,...(c.stats||{}),...(st.stats||{})},inventory:Array.isArray(inv)&&inv.length?inv:d.inventory,world:(()=>{try{return JSON.parse(localStorage.getItem(K)||'{}').world||{day:1};}catch{return{day:1};}})()},user:u}; return _s;}
+function save(){if(!_s)return; localStorage.setItem(LK.char(_s.user),JSON.stringify({name:_s.player.name,race:_s.player.race,class:_s.player.class,sex:_s.player.sex,hairColor:_s.player.hairColor,hairStyle:_s.player.hairStyle,outfit:_s.player.outfit}));
+  localStorage.setItem(LK.stats(_s.user),JSON.stringify({level:_s.player.level,xp:_s.player.xp,hp:_s.player.hp,maxHp:_s.player.maxHp,gold:_s.player.gold,stats:_s.player.stats}));
+  localStorage.setItem(LK.inv(_s.user),JSON.stringify(_s.player.inventory)); localStorage.setItem(K,JSON.stringify({world:_s.player.world})); }
+return{get:()=>_s,load,save,player:()=>_s.player,inv:()=>_s.player.inventory};})();
+function switchTab(id,btn){document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));document.getElementById('tab-'+id).classList.add('active');btn.classList.add('active');}
+function typeText(id,text){const el=document.getElementById(id);if(!el)return;el.textContent='';let i=0;const t=setInterval(()=>{el.textContent+=text[i++]||'';if(i>=text.length)clearInterval(t);},18);}
+function logEvent(msg,type=''){const l=document.getElementById('eventLog');const d=document.createElement('div');d.className='event-line '+type;d.textContent=msg;l.prepend(d);}
+function updateHUD(){const p=Core.player();document.getElementById('hudGold').textContent=p.gold;document.getElementById('sideGold').textContent=p.gold;document.getElementById('charName').textContent=p.name;document.getElementById('charMeta').textContent=`${(p.race||'Human')} ${(p.class||'Adventurer')} ? Level ${p.level||1}`;document.getElementById('timeBadge').textContent='Day '+(p.world?.day||1);const hp=Math.max(0,p.hp||0),max=p.maxHp||10;document.getElementById('hpVal').textContent=hp+'/'+max;document.getElementById('hpBar').style.width=Math.min(100,(hp/max)*100)+'%';document.getElementById('xpVal').textContent=p.xp||0;document.getElementById('xpBar').style.width=Math.min(100,((p.xp||0)%100))+'%';renderInv();}
+function renderInv(){const inv=Core.inv();const q=document.getElementById('invQuick');q.innerHTML='';for(let i=0;i<8;i++){const it=inv[i];const d=document.createElement('div');d.className='inv-slot'+(it?' has-item':'');d.textContent=it?(it.icon||'?'):'';d.title=it?(it.name||'Item'):'';q.appendChild(d);}}
+function doExplore(){const lines=["You search carefully and find signs of recent passage.","A faint glimmer catches your eye, but it turns out to be nothing.","The area is quiet. Too quiet.","You discover a useful landmark and gain 5 XP."];const pick=lines[Math.floor(Math.random()*lines.length)];typeText('loreText',pick);typeText('npcLine','"Keep your eyes open. This place remembers."');if(pick.includes('5 XP')){Core.player().xp=(Core.player().xp||0)+5;logEvent('Gained 5 XP from exploration.','gold');}else{logEvent('You explored the area.');}Core.save();updateHUD();}
+function doRest(){const p=Core.player();const before=p.hp||0;p.hp=Math.min(p.maxHp||10,(p.hp||0)+2);if(!p.world)p.world={day:1};p.world.day=(p.world.day||1)+1;Core.save();updateHUD();typeText('loreText','You make a cautious camp. The rest is short, but it helps.');logEvent(`Rested: +${(p.hp-before)} HP, day advanced.`,'gold');}
+function spawnAmbience(color='#b8a07a',n=14){const w=document.getElementById('ambience');for(let i=0;i<n;i++){const e=document.createElement('div');e.style.cssText=`position:absolute;width:2px;height:2px;background:${color};left:${Math.random()*100}%;bottom:${Math.random()*30}%;opacity:.2;border-radius:50%;animation:ambFloat ${6+Math.random()*8}s ease-in-out infinite;animation-delay:${Math.random()*6}s`;w.appendChild(e);}}
+window.onload=()=>{if(!Core.load())return;const p=new URLSearchParams(location.search);const name=p.get('name');if(name){document.getElementById('locTitle').textContent=name;document.getElementById('heroName').textContent=name;document.title=name+' - The Realm Awakens';}spawnAmbience();updateHUD();logEvent('You arrive at '+(name||'ruins')+'.','gold');};
+</script>
+</body>
+</html>
