@@ -185,6 +185,321 @@ const rooms = {};
 // sessions[username] = { code, host }
 const sessions = {};
 
+// ===== COMBAT (server-side, in-memory per room) =====
+const ENEMIES = {
+    goblin_club:  { id:'goblin_club',  name:'Goblin (Club)',  image:'/enemy_pictures/Goblin(club).png',  maxHp:7,   ac:12, atkBonus:4,  damage:'1d6+2',  dexMod:2,  xpReward:25,   goldReward:10  },
+    goblin_sword: { id:'goblin_sword', name:'Goblin (Sword)', image:'/enemy_pictures/Goblin(sword).png', maxHp:7,   ac:13, atkBonus:4,  damage:'1d6+2',  dexMod:2,  xpReward:25,   goldReward:10  },
+    skeleton:     { id:'skeleton',     name:'Skeleton',       image:'/enemy_pictures/Skeleton.png',      maxHp:13,  ac:13, atkBonus:4,  damage:'1d6+2',  dexMod:2,  xpReward:50,   goldReward:15  },
+    zombie:       { id:'zombie',       name:'Zombie',         image:'/enemy_pictures/Zombie.png',        maxHp:22,  ac:8,  atkBonus:3,  damage:'1d6+1',  dexMod:-2, xpReward:50,   goldReward:10  },
+    orc:          { id:'orc',          name:'Orc',            image:'/enemy_pictures/Orc.png',           maxHp:15,  ac:13, atkBonus:5,  damage:'1d12+3', dexMod:1,  xpReward:100,  goldReward:25  },
+    dark_elf:     { id:'dark_elf',     name:'Dark Elf',       image:'/enemy_pictures/dark_elf.png',      maxHp:18,  ac:15, atkBonus:5,  damage:'1d8+3',  dexMod:3,  xpReward:150,  goldReward:40  },
+    troll:        { id:'troll',        name:'Troll',          image:'/enemy_pictures/Troll.png',         maxHp:84,  ac:15, atkBonus:7,  damage:'2d6+4',  dexMod:1,  xpReward:450,  goldReward:80  },
+    demon:        { id:'demon',        name:'Demon',          image:'/enemy_pictures/Demon.png',         maxHp:58,  ac:15, atkBonus:7,  damage:'2d8+4',  dexMod:2,  xpReward:700,  goldReward:120 },
+    lich_king:    { id:'lich_king',    name:'Lich King',      image:'/enemy_pictures/Lich_King.png',     maxHp:135, ac:17, atkBonus:7,  damage:'3d6+4',  dexMod:2,  xpReward:2000, goldReward:300 },
+    dragon_lord:  { id:'dragon_lord',  name:'Dragon Lord',    image:'/enemy_pictures/Dragon_Lord.png',   maxHp:200, ac:19, atkBonus:11, damage:'2d10+6', dexMod:2,  xpReward:5000, goldReward:1000},
+    titan_golem:  { id:'titan_golem',  name:'Titan Golem',    image:'/enemy_pictures/Titan_Golem.png',   maxHp:178, ac:17, atkBonus:10, damage:'3d8+6',  dexMod:-1, xpReward:5000, goldReward:800 },
+};
+
+function dbGet(sql, params = []) {
+    return new Promise((resolve, reject) => db.get(sql, params, (err, row) => err ? reject(err) : resolve(row)));
+}
+function dbRun(sql, params = []) {
+    return new Promise((resolve, reject) => db.run(sql, params, function (err) { err ? reject(err) : resolve(this); }));
+}
+function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+function rollD20() { return randInt(1, 20); }
+function abilityMod(score) { return Math.floor(((Number(score) || 10) - 10) / 2); }
+function proficiencyForLevel(level) { return 2 + Math.floor((Math.max(1, Number(level) || 1) - 1) / 4); }
+function parseDice(formula) {
+    const m = String(formula || '1d6').trim().match(/^(\d+)d(\d+)([+-]\d+)?$/i);
+    if (!m) return { count: 1, sides: 6, flat: 0 };
+    return { count: Math.max(1, Number(m[1])), sides: Math.max(2, Number(m[2])), flat: Number(m[3] || 0) };
+}
+function rollDamage(formula, crit = false) {
+    const d = parseDice(formula);
+    const times = crit ? d.count * 2 : d.count;
+    let total = d.flat;
+    const rolls = [];
+    for (let i = 0; i < times; i++) { const r = randInt(1, d.sides); rolls.push(r); total += r; }
+    return { total: Math.max(1, total), rolls, flat: d.flat, formula, crit };
+}
+
+async function loadPlayerCombatStats(username) {
+    const row = await dbGet('SELECT character_json, stats_json, inventory_json, equipped_json FROM player_data WHERE username = ?', [username]);
+    let stats = {};
+    try { stats = row && row.stats_json ? JSON.parse(row.stats_json) : {}; } catch { stats = {}; }
+    const level = Math.max(1, Number(stats.level) || 1);
+    const con = Number(stats.con) || 10;
+    const dex = Number(stats.dex) || 10;
+    const str = Number(stats.str) || 10;
+    const maxHp = Math.max(1, con * 5);
+    let hp = Number.isFinite(Number(stats.hp)) ? Number(stats.hp) : maxHp;
+    hp = Math.max(0, Math.min(maxHp, hp));
+    const changed = stats.hp !== hp || stats.hpMax !== maxHp;
+    stats.level = level; stats.con = con; stats.dex = dex; stats.str = str;
+    stats.hp = hp; stats.hpMax = maxHp;
+    stats.xp = Number(stats.xp) || 0; stats.xpMax = Number(stats.xpMax) || 100;
+    stats.gold = Number(stats.gold) || 0;
+    if (changed) await savePlayerStats(username, stats, row);
+    return { stats, row };
+}
+async function savePlayerStats(username, stats, row) {
+    const statsJson = JSON.stringify(stats);
+    if (row) {
+        await dbRun('UPDATE player_data SET stats_json = ?, updated_at = CURRENT_TIMESTAMP WHERE username = ?', [statsJson, username]);
+        row.stats_json = statsJson;
+    } else {
+        await dbRun('INSERT INTO player_data (username, character_json, stats_json, inventory_json, equipped_json) VALUES (?, NULL, ?, NULL, NULL)', [username, statsJson]);
+    }
+}
+
+function getSocketById(id) { return id ? io.sockets.sockets.get(id) : null; }
+function isSocketConnected(id) { const s = getSocketById(id); return !!(s && s.connected); }
+
+function combatPublicState(room) {
+    const c = room.combat;
+    if (!c) return null;
+    return {
+        active: c.active,
+        round: c.round,
+        turnIndex: c.turnIndex,
+        currentTurnId: c.turnOrder[c.turnIndex] || null,
+        turnOrder: c.turnOrder.slice(),
+        combatants: c.turnOrder.map(id => {
+            const x = c.combatants[id];
+            return x ? { id: x.id, type: x.type, name: x.name, username: x.username || null, image: x.image || null, hp: x.hp, maxHp: x.maxHp, ac: x.ac, alive: x.alive, fled: !!x.fled, initiative: x.initiative, dexMod: x.dexMod } : null;
+        }).filter(Boolean),
+        log: c.log.slice(-30),
+    };
+}
+function emitCombatUpdate(code, extra = {}) {
+    const room = rooms[code];
+    if (!room || !room.combat) return;
+    io.to(code).emit('combat-update', { combat: combatPublicState(room), ...extra });
+}
+function clearCombatTimer(room) {
+    if (room && room.combat && room.combat.turnTimer) { clearTimeout(room.combat.turnTimer); room.combat.turnTimer = null; }
+}
+function livingEnemies(combat) { return combat.turnOrder.map(id => combat.combatants[id]).filter(c => c && c.type === 'enemy' && c.alive); }
+function activePlayers(combat) { return combat.turnOrder.map(id => combat.combatants[id]).filter(c => c && c.type === 'player' && c.alive && !c.fled); }
+function nextLivingTurnIndex(combat, fromIndex) {
+    if (!combat.turnOrder.length) return -1;
+    let i = fromIndex;
+    for (let step = 0; step < combat.turnOrder.length; step++) {
+        i = (i + 1) % combat.turnOrder.length;
+        const c = combat.combatants[combat.turnOrder[i]];
+        if (c && c.alive && !c.fled) return i;
+    }
+    return -1;
+}
+function currentCombatant(combat) { return combat ? combat.combatants[combat.turnOrder[combat.turnIndex]] : null; }
+function syncCombatantSockets(room) {
+    if (!room || !room.combat) return;
+    for (const p of room.players) {
+        const c = room.combat.combatants[`p:${p.username}`];
+        if (c) c.socketId = p.socketId || null;
+    }
+}
+
+async function endCombat(code, result) {
+    const room = rooms[code];
+    if (!room || !room.combat) return;
+    const combat = room.combat;
+    clearCombatTimer(room);
+    combat.active = false;
+
+    const rewards = {};
+    const playerCombatants = Object.values(combat.combatants).filter(c => c.type === 'player');
+    if (result === 'victory') {
+        const totalXp = livingEnemies(combat).length === 0 ? Object.values(combat.combatants).filter(c => c.type === 'enemy').reduce((s, e) => s + (e.xpReward || 0), 0) : 0;
+        const totalGold = livingEnemies(combat).length === 0 ? Object.values(combat.combatants).filter(c => c.type === 'enemy').reduce((s, e) => s + (e.goldReward || 0), 0) : 0;
+        for (const p of playerCombatants) {
+            try {
+                const { stats, row } = await loadPlayerCombatStats(p.username);
+                stats.xp = (Number(stats.xp) || 0) + totalXp;
+                stats.gold = (Number(stats.gold) || 0) + totalGold;
+                while (stats.xp >= (Number(stats.xpMax) || 100)) { stats.xp -= (Number(stats.xpMax) || 100); stats.level = (Number(stats.level) || 1) + 1; stats.xpMax = Math.floor((Number(stats.xpMax) || 100) * 1.25); stats.hpMax = Math.max(1, (Number(stats.con) || 10) * 5); if (stats.hp > 0) stats.hp = Math.min(stats.hpMax, stats.hp + 2); }
+                await savePlayerStats(p.username, stats, row);
+                p.hp = stats.hp; p.maxHp = stats.hpMax;
+                rewards[p.username] = { xp: totalXp, gold: totalGold, level: stats.level, hp: stats.hp, hpMax: stats.hpMax };
+            } catch (e) { console.error('Combat reward save failed for', p.username, e); }
+        }
+    } else if (result === 'defeat') {
+        for (const p of playerCombatants) {
+            try {
+                const { stats, row } = await loadPlayerCombatStats(p.username);
+                stats.hp = Math.max(1, Math.floor((Number(stats.hpMax) || Math.max(1, (Number(stats.con)||10)*5)) * 0.5));
+                stats.hpMax = Number(stats.hpMax) || Math.max(1, (Number(stats.con)||10)*5);
+                await savePlayerStats(p.username, stats, row);
+                p.hp = stats.hp; p.maxHp = stats.hpMax;
+                rewards[p.username] = { hp: stats.hp, hpMax: stats.hpMax };
+            } catch (e) { console.error('Combat defeat save failed for', p.username, e); }
+        }
+    }
+
+    const summary = { result, rounds: combat.round, log: combat.log.slice(-50) };
+    room.combat = null;
+    io.to(code).emit('combat-end', { result, rewards, combat: combatPublicState({ combat }) || null, summary });
+    console.log(`Room ${code} combat ended: ${result}`);
+}
+
+function scheduleTurn(code) {
+    const room = rooms[code];
+    if (!room || !room.combat || !room.combat.active) return;
+    const combat = room.combat;
+    clearCombatTimer(room);
+    syncCombatantSockets(room);
+
+    // advance past dead/fled
+    let guard = 0;
+    while (guard++ < combat.turnOrder.length) {
+        const cur = currentCombatant(combat);
+        if (cur && cur.alive && !cur.fled) break;
+        const ni = nextLivingTurnIndex(combat, combat.turnIndex);
+        if (ni === -1) break;
+        if (ni <= combat.turnIndex) combat.round += 1;
+        combat.turnIndex = ni;
+    }
+
+    if (livingEnemies(combat).length === 0) { endCombat(code, 'victory'); return; }
+    if (activePlayers(combat).length === 0) { endCombat(code, 'defeat'); return; }
+
+    const cur = currentCombatant(combat);
+    if (!cur) { endCombat(code, 'defeat'); return; }
+
+    // offline player skipped immediately
+    if (cur.type === 'player' && !isSocketConnected(cur.socketId)) {
+        combat.log.push({ type:'skip', text:`${cur.name} is offline and skips the turn.`, at:Date.now() });
+        emitCombatUpdate(code, { event:'turn-skipped', skipped: cur.id });
+        const ni = nextLivingTurnIndex(combat, combat.turnIndex);
+        if (ni === -1) { endCombat(code, activePlayers(combat).length ? 'victory' : 'defeat'); return; }
+        if (ni <= combat.turnIndex) combat.round += 1;
+        combat.turnIndex = ni;
+        setImmediate(() => scheduleTurn(code));
+        return;
+    }
+
+    // enemy auto-acts
+    if (cur.type === 'enemy') {
+        combat.turnTimer = setTimeout(() => { enemyTakeTurn(code).catch(err => console.error('enemyTakeTurn error', err)); }, 900);
+        emitCombatUpdate(code, { event:'turn', currentTurnId: cur.id });
+        return;
+    }
+
+    // connected player: 30s auto-skip
+    emitCombatUpdate(code, { event:'turn', currentTurnId: cur.id, timeoutMs: 30000 });
+    combat.turnTimer = setTimeout(() => {
+        const room2 = rooms[code];
+        if (!room2 || !room2.combat || !room2.combat.active) return;
+        const cur2 = currentCombatant(room2.combat);
+        if (!cur2 || cur2.id !== cur.id) return;
+        room2.combat.log.push({ type:'skip', text:`${cur2.name} hesitated and lost the turn.`, at:Date.now() });
+        const ni = nextLivingTurnIndex(room2.combat, room2.combat.turnIndex);
+        if (ni === -1) { endCombat(code, activePlayers(room2.combat).length ? 'victory' : 'defeat'); return; }
+        if (ni <= room2.combat.turnIndex) room2.combat.round += 1;
+        room2.combat.turnIndex = ni;
+        emitCombatUpdate(code, { event:'turn-timeout', skipped: cur2.id });
+        scheduleTurn(code);
+    }, 30000);
+}
+
+async function enemyTakeTurn(code) {
+    const room = rooms[code];
+    if (!room || !room.combat || !room.combat.active) return;
+    const combat = room.combat;
+    const enemy = currentCombatant(combat);
+    if (!enemy || enemy.type !== 'enemy' || !enemy.alive) { scheduleTurn(code); return; }
+    const targets = activePlayers(combat);
+    if (!targets.length) { endCombat(code, 'defeat'); return; }
+    const target = targets[randInt(0, targets.length - 1)];
+    const attackRoll = rollD20();
+    const totalToHit = attackRoll + (Number(enemy.atkBonus) || 0);
+    const crit = attackRoll === 20;
+    let entry;
+    if (attackRoll !== 1 && (crit || totalToHit >= target.ac)) {
+        const dmg = rollDamage(enemy.damage, crit);
+        target.hp = Math.max(0, target.hp - dmg.total);
+        if (target.hp === 0) target.alive = false;
+        entry = { type:'attack', actorId:enemy.id, actorName:enemy.name, targetId:target.id, targetName:target.name, roll:attackRoll, toHit:totalToHit, hit:true, crit, damage:dmg.total, damageRolls:dmg.rolls, targetHp:target.hp, at:Date.now(), text:`${enemy.name} hits ${target.name} for ${dmg.total} damage${crit?' (CRIT)':''}. (${attackRoll}+${enemy.atkBonus}=${totalToHit} vs AC ${target.ac})` };
+        try {
+            const { stats, row } = await loadPlayerCombatStats(target.username);
+            stats.hp = target.hp;
+            stats.hpMax = target.maxHp;
+            await savePlayerStats(target.username, stats, row);
+        } catch (e) { console.error('Failed saving player HP after enemy attack', e); }
+    } else {
+        entry = { type:'attack', actorId:enemy.id, actorName:enemy.name, targetId:target.id, targetName:target.name, roll:attackRoll, toHit:totalToHit, hit:false, crit:false, damage:0, targetHp:target.hp, at:Date.now(), text:`${enemy.name} misses ${target.name}. (${attackRoll}+${enemy.atkBonus}=${totalToHit} vs AC ${target.ac})` };
+    }
+    combat.log.push(entry);
+    if (livingEnemies(combat).length === 0) { emitCombatUpdate(code, { event:'attack', entry }); endCombat(code, 'victory'); return; }
+    if (activePlayers(combat).length === 0) { emitCombatUpdate(code, { event:'attack', entry }); endCombat(code, 'defeat'); return; }
+    const ni = nextLivingTurnIndex(combat, combat.turnIndex);
+    if (ni === -1) { emitCombatUpdate(code, { event:'attack', entry }); endCombat(code, activePlayers(combat).length ? 'victory' : 'defeat'); return; }
+    if (ni <= combat.turnIndex) combat.round += 1;
+    combat.turnIndex = ni;
+    emitCombatUpdate(code, { event:'attack', entry });
+    scheduleTurn(code);
+}
+
+async function handlePlayerCombatAction(code, socket, payload = {}) {
+    const room = rooms[code];
+    if (!room || !room.combat || !room.combat.active) return socket.emit('combat-error', { error: 'No active combat in this room.' });
+    const combat = room.combat;
+    syncCombatantSockets(room);
+    const cur = currentCombatant(combat);
+    if (!cur || cur.type !== 'player') return socket.emit('combat-error', { error: 'Not a player turn.' });
+    // Identify player by socket, not by name from payload.
+    if (cur.socketId !== socket.id) return socket.emit('combat-error', { error: 'Not your turn.' });
+
+    clearCombatTimer(room);
+    const action = payload.action === 'flee' ? 'flee' : 'attack';
+
+    if (action === 'flee') {
+        const roll = rollD20();
+        const total = roll + (Number(cur.dexMod) || 0);
+        const success = total >= 10;
+        const entry = { type:'flee', actorId:cur.id, actorName:cur.name, roll, total, dc:10, success, at:Date.now(), text: success ? `${cur.name} flees successfully. (${roll}+${cur.dexMod}=${total} vs DC 10)` : `${cur.name} fails to flee. (${roll}+${cur.dexMod}=${total} vs DC 10)` };
+        if (success) { cur.fled = true; cur.alive = false; } // remove from active combatants; HP unchanged
+        combat.log.push(entry);
+        if (livingEnemies(combat).length === 0) { emitCombatUpdate(code, { event:'flee', entry }); endCombat(code, 'victory'); return; }
+        if (activePlayers(combat).length === 0) { emitCombatUpdate(code, { event:'flee', entry }); endCombat(code, success ? 'defeat' : 'defeat'); return; }
+        const ni = nextLivingTurnIndex(combat, combat.turnIndex);
+        if (ni === -1) { emitCombatUpdate(code, { event:'flee', entry }); endCombat(code, activePlayers(combat).length ? 'victory' : 'defeat'); return; }
+        if (ni <= combat.turnIndex) combat.round += 1;
+        combat.turnIndex = ni;
+        emitCombatUpdate(code, { event:'flee', entry });
+        scheduleTurn(code);
+        return;
+    }
+
+    // attack
+    const enemies = livingEnemies(combat);
+    if (!enemies.length) { endCombat(code, 'victory'); return; }
+    let target = payload.targetId ? combat.combatants[payload.targetId] : null;
+    if (!target || target.type !== 'enemy' || !target.alive) target = enemies[0];
+    const attackRoll = rollD20();
+    const totalToHit = attackRoll + (Number(cur.atkBonus) || 0);
+    const crit = attackRoll === 20;
+    let entry;
+    if (attackRoll !== 1 && (crit || totalToHit >= target.ac)) {
+        const dmg = rollDamage(cur.damage, crit);
+        target.hp = Math.max(0, target.hp - dmg.total);
+        if (target.hp === 0) target.alive = false;
+        entry = { type:'attack', actorId:cur.id, actorName:cur.name, targetId:target.id, targetName:target.name, roll:attackRoll, toHit:totalToHit, hit:true, crit, damage:dmg.total, damageRolls:dmg.rolls, targetHp:target.hp, at:Date.now(), text:`${cur.name} hits ${target.name} for ${dmg.total} damage${crit?' (CRIT)':''}. (${attackRoll}+${cur.atkBonus}=${totalToHit} vs AC ${target.ac})` };
+    } else {
+        entry = { type:'attack', actorId:cur.id, actorName:cur.name, targetId:target.id, targetName:target.name, roll:attackRoll, toHit:totalToHit, hit:false, crit:false, damage:0, targetHp:target.hp, at:Date.now(), text:`${cur.name} misses ${target.name}. (${attackRoll}+${cur.atkBonus}=${totalToHit} vs AC ${target.ac})` };
+    }
+    combat.log.push(entry);
+
+    if (livingEnemies(combat).length === 0) { emitCombatUpdate(code, { event:'attack', entry }); endCombat(code, 'victory'); return; }
+    const ni = nextLivingTurnIndex(combat, combat.turnIndex);
+    if (ni === -1) { emitCombatUpdate(code, { event:'attack', entry }); endCombat(code, 'victory'); return; }
+    if (ni <= combat.turnIndex) combat.round += 1;
+    combat.turnIndex = ni;
+    emitCombatUpdate(code, { event:'attack', entry });
+    scheduleTurn(code);
+}
+
 function generateCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
@@ -492,6 +807,101 @@ io.on('connection', (socket) => {
         const username = socket.data.username;
         const safe = String(message).slice(0, 200).replace(/</g, '&lt;');
         socket.to(code).emit('party-chat', { username, message: safe, ts: Date.now() });
+    });
+
+    // --- Combat: start (host only) ---
+    socket.on('start-combat', async (payload = {}) => {
+        const code = socket.data.roomCode;
+        const room = rooms[code];
+        if (!room) return socket.emit('combat-error', { error: 'Room not found.' });
+        if (room.host !== socket.data.username) return socket.emit('combat-error', { error: 'Only host can start combat.' });
+        if (!room.started) return socket.emit('combat-error', { error: 'Game has not started yet.' });
+        if (room.combat && room.combat.active) return socket.emit('combat-error', { error: 'Combat already active.' });
+
+        const requestedIds = Array.isArray(payload.enemyIds) ? payload.enemyIds : (payload.enemyId ? [payload.enemyId] : ['goblin_club']);
+        const enemyTemplates = requestedIds.map(id => ENEMIES[id]).filter(Boolean);
+        const finalEnemies = (enemyTemplates.length ? enemyTemplates : [ENEMIES.goblin_club]).slice(0, 6);
+
+        try {
+            const combatants = {};
+            const turnEntries = [];
+
+            // players in room (all room members, including offline? include but they will be skipped; require HP>0 to enter combat)
+            for (const p of room.players) {
+                const { stats } = await loadPlayerCombatStats(p.username);
+                if ((Number(stats.hp) || 0) <= 0) {
+                    return socket.emit('combat-error', { error: `Player ${p.username} has 0 HP and cannot enter combat.` });
+                }
+                const id = `p:${p.username}`;
+                const dexMod = abilityMod(stats.dex);
+                const strMod = abilityMod(stats.str);
+                combatants[id] = {
+                    id,
+                    type: 'player',
+                    name: p.username,
+                    username: p.username,
+                    socketId: p.socketId || null,
+                    hp: Number(stats.hp),
+                    maxHp: Number(stats.hpMax) || Math.max(1, (Number(stats.con)||10)*5),
+                    ac: 10 + dexMod,
+                    atkBonus: strMod + proficiencyForLevel(stats.level),
+                    damage: '1d8+' + Math.max(0, strMod), // simple baseline; server computes
+                    dexMod,
+                    initiative: rollD20() + dexMod,
+                    alive: true,
+                    fled: false,
+                };
+                turnEntries.push(combatants[id]);
+            }
+
+            finalEnemies.forEach((tpl, idx) => {
+                const id = `e:${tpl.id}:${idx + 1}`;
+                combatants[id] = {
+                    id,
+                    type: 'enemy',
+                    name: finalEnemies.length > 1 ? `${tpl.name} ${idx + 1}` : tpl.name,
+                    image: tpl.image,
+                    hp: tpl.maxHp,
+                    maxHp: tpl.maxHp,
+                    ac: tpl.ac,
+                    atkBonus: tpl.atkBonus,
+                    damage: tpl.damage,
+                    dexMod: tpl.dexMod,
+                    xpReward: tpl.xpReward,
+                    goldReward: tpl.goldReward,
+                    initiative: rollD20() + (Number(tpl.dexMod) || 0),
+                    alive: true,
+                    fled: false,
+                };
+                turnEntries.push(combatants[id]);
+            });
+
+            turnEntries.sort((a, b) => (b.initiative - a.initiative) || ((b.dexMod||0) - (a.dexMod||0)) || (Math.random() - 0.5));
+            const turnOrder = turnEntries.map(c => c.id);
+            const log = [{ type:'system', text:`Combat started! Enemies: ${finalEnemies.map(e=>e.name).join(', ')}.`, at:Date.now() }];
+            turnOrder.forEach(id => { const c = combatants[id]; log.push({ type:'initiative', text:`${c.name} initiative: ${c.initiative}`, at:Date.now() }); });
+
+            room.combat = { active: true, round: 1, turnIndex: 0, turnOrder, combatants, log, turnTimer: null };
+            io.to(code).emit('combat-update', { combat: combatPublicState(room), event: 'combat-started' });
+            scheduleTurn(code);
+            console.log(`Room ${code} combat started by ${socket.data.username}`);
+        } catch (err) {
+            console.error('start-combat error', err);
+            socket.emit('combat-error', { error: 'Failed to start combat.' });
+        }
+    });
+
+    // --- Combat: action (player identified by socket) ---
+    socket.on('combat-action', async (payload = {}) => {
+        const code = socket.data.roomCode;
+        const room = rooms[code];
+        if (!code || !room) return socket.emit('combat-error', { error: 'Room not found.' });
+        try {
+            await handlePlayerCombatAction(code, socket, payload || {});
+        } catch (err) {
+            console.error('combat-action error', err);
+            socket.emit('combat-error', { error: 'Failed to process combat action.' });
+        }
     });
 
     // --- Intentional leave ---
