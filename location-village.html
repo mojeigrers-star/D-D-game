@@ -116,6 +116,7 @@
 <body>
 
 <div class="loc-ambience" id="ambience"></div>
+<script src="character-utils.js"></script>
 
 <div class="loc-wrap">
 
@@ -289,10 +290,11 @@ const Core = (() => {
   // ── Storage keys ──────────────────────────────────────────
   const SAVE_KEY = 'dnd_save';
   const LK = {
-    char:  u => 'dnd_char_'      + u,
+    char:  u => 'dnd_character_' + u,
     stats: u => 'dnd_stats_'     + u,
     inv:   u => 'dnd_inventory_' + u,
     equip: u => 'dnd_equipped_'  + u,
+    legacyChar: u => 'dnd_char_' + u,
   };
 
   // ── Default factories ──────────────────────────────────────
@@ -329,7 +331,9 @@ const Core = (() => {
   }
 
   // ── Load state ─────────────────────────────────────────────
+  function migrateLegacyChar(user) { if (localStorage.getItem(LK.char(user))) return; const legacy = localStorage.getItem(LK.legacyChar(user)); if (legacy) localStorage.setItem(LK.char(user), legacy); }
   function load() {
+    migrateLegacyChar(localStorage.getItem('dnd_user') || 'Adventurer');
     // Try unified save first
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -387,18 +391,24 @@ const Core = (() => {
     const u = p.name;
 
     try {
-      localStorage.setItem(LK.char(u),  JSON.stringify({ race: p.race, class: p.class, sex: p.sex }));
+      localStorage.setItem(LK.char(u),  JSON.stringify({ name: p.name, race: p.race, class: p.class, sex: p.sex }));
       localStorage.setItem(LK.stats(u), JSON.stringify({
-        level: p.level, xp: p.xp, xpMax: p.xpMax,
-        str: p.str, dex: p.dex, con: p.con,
-        int: p.int, wis: p.wis, cha: p.cha,
-        gold: p.gold,
+        level: p.level, xp: p.xp, xpMax: p.xpMax, hp: p.hp, hpMax: p.hpMax, mp: p.mp, mpMax: p.mpMax,
+        str: p.str, dex: p.dex, con: p.con, int: p.int, wis: p.wis, cha: p.cha, gold: p.gold,
       }));
       localStorage.setItem(LK.inv(u),   JSON.stringify(_state.inventory));
       localStorage.setItem(LK.equip(u), JSON.stringify(_state.equipped));
     } catch (e) { /* storage full or unavailable */ }
 
     persist(_state);
+    if (typeof charUtilsSyncToServer === 'function') {
+      charUtilsSyncToServer(u, {
+        character: { name: p.name, race: p.race, class: p.class, sex: p.sex },
+        stats: { level: p.level, xp: p.xp, xpMax: p.xpMax, hp: p.hp, hpMax: p.hpMax, mp: p.mp, mpMax: p.mpMax, str: p.str, dex: p.dex, con: p.con, int: p.int, wis: p.wis, cha: p.cha, gold: p.gold },
+        inventory: _state.inventory,
+        equipped: _state.equipped,
+      });
+    }
 
     if (showBadge) {
       const badge = document.getElementById('saveBadge');
@@ -408,6 +418,7 @@ const Core = (() => {
         _saveTimer = setTimeout(() => badge.classList.remove('show'), 2200);
       }
     }
+  }
   }
 
   // ── Class icons ────────────────────────────────────────────
@@ -433,12 +444,20 @@ const Core = (() => {
   }
 
   // ── Public API ─────────────────────────────────────────────
+  async function syncFromServer() {
+    const user = localStorage.getItem('dnd_user') || 'Adventurer';
+    if (typeof charUtilsSyncFromServer === 'function') await charUtilsSyncFromServer(user);
+    _state = load();
+    return _state;
+  }
+
   return {
     get:    () => _state,
     player: () => _state.player,
     inv:    () => _state.inventory,
     world:  () => _state.world,
     save,
+    syncFromServer,
 
     modifyPlayer(fn)    { fn(_state.player);    save(); },
     modifyInventory(fn) { fn(_state.inventory); save(); },
@@ -797,9 +816,10 @@ function doRest() {
    INIT
    ═══════════════════════════════════════════════════════════ */
 
-window.addEventListener('load', () => {
+window.addEventListener('load', async () => {
   const params    = new URLSearchParams(location.search);
   const villageName = params.get('name') || 'Ashford';
+  await Core.syncFromServer();
 
   document.getElementById('placeName').textContent = villageName;
   document.getElementById('heroName').textContent  = villageName;

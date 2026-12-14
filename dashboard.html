@@ -299,12 +299,9 @@
             else badge.style.display = 'none';
         }
 
-        function buildInventory() {
-            const user  = localStorage.getItem('dnd_user');
-            const saved = localStorage.getItem('dnd_inventory_' + user);
-            const items = saved ? JSON.parse(saved) : new Array(24).fill(null);
+        function renderInventory() {
+            const items = loadInventoryData(user) || new Array(24).fill(null);
             while (items.length < 24) items.push(null);
-            if (!saved) charUtilsSyncToServer(user, { inventory: items });
             const grid = document.getElementById('inventoryGrid');
             grid.innerHTML = '';
             let count = 0;
@@ -338,29 +335,26 @@
             );
         }
 
-        function loadStats(user) {
-            const key   = 'dnd_stats_' + user;
-            const saved = localStorage.getItem(key);
-            const s = saved ? JSON.parse(saved) : { level:1, xp:0, xpMax:100, str:10, dex:10, con:10, int:10, wis:10, cha:10, gold:0 };
-            if (!saved) { localStorage.setItem(key, JSON.stringify(s)); charUtilsSyncToServer(user, { stats: s }); }
+        function renderStats() {
+            const s = loadStats(user) || { level:1, xp:0, xpMax:100, str:10, dex:10, con:10, int:10, wis:10, cha:10, gold:0 };
 
-            document.getElementById('levelBadge').textContent = 'Level ' + s.level;
-            document.getElementById('xpTotal').textContent    = s.xp + ' / ' + s.xpMax + ' XP';
-            document.getElementById('xpVal').textContent      = s.xp + ' / ' + s.xpMax;
-            document.getElementById('strVal').textContent     = s.str + ' / 20';
-            document.getElementById('dexVal').textContent     = s.dex + ' / 20';
-            document.getElementById('conVal').textContent     = s.con + ' / 20';
-            document.getElementById('intVal').textContent     = s.int + ' / 20';
-            document.getElementById('wisVal').textContent     = s.wis + ' / 20';
-            document.getElementById('chaVal').textContent     = s.cha + ' / 20';
-            document.getElementById('statGold').textContent   = s.gold;
-            document.getElementById('xpBar').style.width  = (s.xp  / s.xpMax * 100) + '%';
-            document.getElementById('strBar').style.width = (s.str / 20 * 100) + '%';
-            document.getElementById('dexBar').style.width = (s.dex / 20 * 100) + '%';
-            document.getElementById('conBar').style.width = (s.con / 20 * 100) + '%';
-            document.getElementById('intBar').style.width = (s.int / 20 * 100) + '%';
-            document.getElementById('wisBar').style.width = (s.wis / 20 * 100) + '%';
-            document.getElementById('chaBar').style.width = (s.cha / 20 * 100) + '%';
+            document.getElementById('levelBadge').textContent = 'Level ' + (s.level||1);
+            document.getElementById('xpTotal').textContent    = (s.xp||0) + ' / ' + (s.xpMax||100) + ' XP';
+            document.getElementById('xpVal').textContent      = (s.xp||0) + ' / ' + (s.xpMax||100);
+            document.getElementById('strVal').textContent     = (s.str||10) + ' / 20';
+            document.getElementById('dexVal').textContent     = (s.dex||10) + ' / 20';
+            document.getElementById('conVal').textContent     = (s.con||10) + ' / 20';
+            document.getElementById('intVal').textContent     = (s.int||10) + ' / 20';
+            document.getElementById('wisVal').textContent     = (s.wis||10) + ' / 20';
+            document.getElementById('chaVal').textContent     = (s.cha||10) + ' / 20';
+            document.getElementById('statGold').textContent   = (s.gold||0);
+            document.getElementById('xpBar').style.width  = ((s.xp||0)  / (s.xpMax||100) * 100) + '%';
+            document.getElementById('strBar').style.width = ((s.str||10) / 20 * 100) + '%';
+            document.getElementById('dexBar').style.width = ((s.dex||10) / 20 * 100) + '%';
+            document.getElementById('conBar').style.width = ((s.con||10) / 20 * 100) + '%';
+            document.getElementById('intBar').style.width = ((s.int||10) / 20 * 100) + '%';
+            document.getElementById('wisBar').style.width = ((s.wis||10) / 20 * 100) + '%';
+            document.getElementById('chaBar').style.width = ((s.cha||10) / 20 * 100) + '%';
         }
 
         window.onload = async function() {

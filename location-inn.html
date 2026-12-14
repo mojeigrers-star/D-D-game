@@ -319,6 +319,7 @@
 
 <div id="locNotif"></div>
 
+<script src="character-utils.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════
    CORE  —  save / load / shared helpers
@@ -327,11 +328,12 @@ const Core = (() => {
 
   // ── Storage keys ──────────────────────────────────────────
   const SAVE_KEY    = 'dnd_save';
-  const LEGACY_KEYS = {
-    char:  u => 'dnd_char_'      + u,
+  const LK = {
+    char:  u => 'dnd_character_' + u,
     stats: u => 'dnd_stats_'     + u,
     inv:   u => 'dnd_inventory_' + u,
     equip: u => 'dnd_equipped_'  + u,
+    legacyChar: u => 'dnd_char_' + u,
   };
 
   // ── Default factories ──────────────────────────────────────
@@ -368,7 +370,10 @@ const Core = (() => {
   }
 
   // ── Load state ─────────────────────────────────────────────
+  function migrateLegacyChar(user){ if(localStorage.getItem(LK.char(user))) return; const legacy=localStorage.getItem(LK.legacyChar(user)); if(legacy) localStorage.setItem(LK.char(user), legacy); }
+
   function load() {
+    migrateLegacyChar(localStorage.getItem('dnd_user') || 'Adventurer');
     // Try unified save first
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -388,10 +393,10 @@ const Core = (() => {
 
   function buildFromLegacy() {
     const user  = localStorage.getItem('dnd_user') || 'Adventurer';
-    const char  = tryParse(localStorage.getItem(LEGACY_KEYS.char(user)))  || {};
-    const stats = tryParse(localStorage.getItem(LEGACY_KEYS.stats(user))) || {};
-    const inv   = tryParse(localStorage.getItem(LEGACY_KEYS.inv(user)))   || defaultInventory();
-    const equip = tryParse(localStorage.getItem(LEGACY_KEYS.equip(user))) || defaultEquipped();
+    const char  = tryParse(localStorage.getItem(LK.char(user)))  || {};
+    const stats = tryParse(localStorage.getItem(LK.stats(user))) || {};
+    const inv   = tryParse(localStorage.getItem(LK.inv(user)))   || defaultInventory();
+    const equip = tryParse(localStorage.getItem(LK.equip(user))) || defaultEquipped();
 
     const hpMax = (stats.con || 10) * 5;
     const mpMax = (stats.int || 10) * 3;
@@ -431,15 +436,15 @@ const Core = (() => {
 
     // Keep legacy keys in sync for game-multi.html
     try {
-      localStorage.setItem(LEGACY_KEYS.char(u),  JSON.stringify({ race: p.race, class: p.class, sex: p.sex }));
-      localStorage.setItem(LEGACY_KEYS.stats(u), JSON.stringify({
+      localStorage.setItem(LK.char(u),  JSON.stringify({ race: p.race, class: p.class, sex: p.sex }));
+      localStorage.setItem(LK.stats(u), JSON.stringify({
         level: p.level, xp: p.xp, xpMax: p.xpMax,
         str: p.str, dex: p.dex, con: p.con,
         int: p.int, wis: p.wis, cha: p.cha,
         gold: p.gold,
       }));
-      localStorage.setItem(LEGACY_KEYS.inv(u),   JSON.stringify(_state.inventory));
-      localStorage.setItem(LEGACY_KEYS.equip(u), JSON.stringify(_state.equipped));
+      localStorage.setItem(LK.inv(u),   JSON.stringify(_state.inventory));
+      localStorage.setItem(LK.equip(u), JSON.stringify(_state.equipped));
     } catch (e) { /* storage full or unavailable */ }
 
     persist(_state);
@@ -482,6 +487,7 @@ const Core = (() => {
     inv:    () => _state.inventory,
     world:  () => _state.world,
     save,
+    syncFromServer,
     load,
     flashSave,
 
@@ -821,9 +827,10 @@ function doRest(fullNight) {
    INIT
    ═══════════════════════════════════════════════════════════ */
 
-window.addEventListener('load', () => {
+window.addEventListener('load', async () => {
   const params  = new URLSearchParams(location.search);
   const locName = params.get('name') || "Wayfarers' Inn";
+  await Core.syncFromServer();
 
   document.getElementById('placeName').textContent = locName;
   document.getElementById('heroName').textContent  = locName;
