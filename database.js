@@ -48,12 +48,22 @@ db.serialize(() => {
             character_json TEXT,
             stats_json TEXT,
             inventory_json TEXT,
+            equipped_json TEXT,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (username) REFERENCES users(username)
         )
     `, (err) => {
         if (err) console.error('Error creating player_data table:', err);
-        else console.log('Player data table ready');
+        else {
+            console.log('Player data table ready');
+            db.all(`PRAGMA table_info(player_data)`, (err, columns) => {
+                if (err) return console.error('Error reading player_data table info:', err);
+                const names = columns.map(c => c.name);
+                if (!names.includes('equipped_json')) {
+                    db.run(`ALTER TABLE player_data ADD COLUMN equipped_json TEXT`);
+                }
+            });
+        }
     });
 });
 

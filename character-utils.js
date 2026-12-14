@@ -109,61 +109,121 @@ const CHAR_UTILS_HAIR_FALLBACK = {
 };
 
 // ── Load a character from localStorage (fast, synchronous cache) ─
-function loadCharacter(username) {
-  const raw = localStorage.getItem('dnd_character_' + username);
+const CHAR_UTILS_KEYS = {
+  character: (u) => 'dnd_character_' + u,
+  stats:     (u) => 'dnd_stats_' + u,
+  inventory: (u) => 'dnd_inventory_' + u,
+  equipped:  (u) => 'dnd_equipped_' + u,
+  legacyChar:(u) => 'dnd_char_' + u,
+};
+
+function charUtilsReadCache(key) {
+  const raw = localStorage.getItem(key);
   if (!raw) return null;
-  const c = JSON.parse(raw);
-  // normalise legacy hex hair colours on load
+  try { return JSON.parse(raw); } catch { return null; }
+}
+function charUtilsWriteCache(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+function charUtilsMigrateLegacyCharacter(username) {
+  const canonicalKey = CHAR_UTILS_KEYS.character(username);
+  const legacyKey = CHAR_UTILS_KEYS.legacyChar(username);
+  if (localStorage.getItem(canonicalKey)) return;
+  const legacyRaw = localStorage.getItem(legacyKey);
+  if (!legacyRaw) return;
+  try {
+    const legacy = JSON.parse(legacyRaw);
+    if (legacy && typeof legacy === 'object') charUtilsWriteCache(canonicalKey, legacy);
+  } catch { /* ignore bad legacy data */ }
+}
+
+// Load a character from localStorage cache (sync). Migrates old dnd_char_ key.
+function loadCharacter(username) {
+  charUtilsMigrateLegacyCharacter(username);
+  const c = charUtilsReadCache(CHAR_UTILS_KEYS.character(username));
+  if (!c) return null;
   c.hairColor = charUtilsNormaliseColor(c.hairColor);
   return c;
 }
 
-// ── Save a character to localStorage AND push it to the server ──
-// localStorage write is synchronous so the UI never waits on it.
-// The server push is fire-and-forget; if it fails (offline, server down)
-// the local copy still works, it just won't follow you to another device.
-function saveCharacter(username, charObj) {
-  localStorage.setItem('dnd_character_' + username, JSON.stringify(charObj));
-  charUtilsSyncToServer(username, { character: charObj });
+function loadStats(username) {
+  return charUtilsReadCache(CHAR_UTILS_KEYS.stats(username));
+}
+function loadInventoryData(username) {
+  return charUtilsReadCache(CHAR_UTILS_KEYS.inventory(username));
+}
+function loadEquippedData(username) {
+  return charUtilsReadCache(CHAR_UTILS_KEYS.equipped(username));
 }
 
-// ── Push any combination of character/stats/inventory to the server ──
+// Save to localStorage cache AND push to server (server is source of truth).
+function saveCharacter(username, charObj) {
+  charUtilsWriteCache(CHAR_UTILS_KEYS.character(username), charObj);
+  charUtilsSyncToServer(username, { character: charObj });
+}
+function saveStats(username, statsObj) {
+  charUtilsWriteCache(CHAR_UTILS_KEYS.stats(username), statsObj);
+  charUtilsSyncToServer(username, { stats: statsObj });
+}
+function saveInventoryData(username, inventoryObj) {
+  charUtilsWriteCache(CHAR_UTILS_KEYS.inventory(username), inventoryObj);
+  charUtilsSyncToServer(username, { inventory: inventoryObj });
+}
+function saveEquippedData(username, equippedObj) {
+  charUtilsWriteCache(CHAR_UTILS_KEYS.equipped(username), equippedObj);
+  charUtilsSyncToServer(username, { equipped: equippedObj });
+}
+
+// Push any combination of character/stats/inventory/equipped to server.
 function charUtilsSyncToServer(username, payload) {
-  fetch('/api/playerdata/' + encodeURIComponent(username), {
+  return fetch('/api/playerdata/' + encodeURIComponent(username), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }).catch(() => { /* offline or server down — local copy still works */ });
+  }).then(() => true).catch(() => false);
 }
 
-// ── Pull saved data from the server into localStorage ──────────
-// Call this once, early, on page load (before any loadCharacter/loadStats/
-// buildInventory calls) so those synchronous reads see the up-to-date data.
-// Returns a Promise that resolves once localStorage has been updated
-// (or immediately if the server has nothing saved yet).
+// Pull server data into cache; if server missing a field but local cache has it, upload it.
+// Server wins when it has data. Local cache is fallback when offline.
 async function charUtilsSyncFromServer(username) {
+  charUtilsMigrateLegacyCharacter(username);
+  const local = {
+    character: charUtilsReadCache(CHAR_UTILS_KEYS.character(username)),
+    stats:     charUtilsReadCache(CHAR_UTILS_KEYS.stats(username)),
+    inventory: charUtilsReadCache(CHAR_UTILS_KEYS.inventory(username)),
+    equipped:  charUtilsReadCache(CHAR_UTILS_KEYS.equipped(username)),
+  };
   try {
     const res = await fetch('/api/playerdata/' + encodeURIComponent(username));
-    if (!res.ok) return;
+    if (!res.ok) return local;
     const data = await res.json();
-    if (data.character) localStorage.setItem('dnd_character_' + username, JSON.stringify(data.character));
-    if (data.stats)     localStorage.setItem('dnd_stats_' + username, JSON.stringify(data.stats));
-    if (data.inventory) localStorage.setItem('dnd_inventory_' + username, JSON.stringify(data.inventory));
+    const upload = {};
+
+    if (data.character) charUtilsWriteCache(CHAR_UTILS_KEYS.character(username), data.character);
+    else if (local.character) upload.character = local.character;
+
+    if (data.stats) charUtilsWriteCache(CHAR_UTILS_KEYS.stats(username), data.stats);
+    else if (local.stats) upload.stats = local.stats;
+
+    if (data.inventory) charUtilsWriteCache(CHAR_UTILS_KEYS.inventory(username), data.inventory);
+    else if (local.inventory) upload.inventory = local.inventory;
+
+    if (data.equipped) charUtilsWriteCache(CHAR_UTILS_KEYS.equipped(username), data.equipped);
+    else if (local.equipped) upload.equipped = local.equipped;
+
+    if (Object.keys(upload).length) await charUtilsSyncToServer(username, upload);
+
+    return {
+      character: data.character || local.character || null,
+      stats:     data.stats     || local.stats     || null,
+      inventory: data.inventory || local.inventory || null,
+      equipped:  data.equipped  || local.equipped  || null,
+    };
   } catch {
-    // offline or server down — fall back to whatever's already in localStorage
+    return local;
   }
 }
 
-// ── Apply a character's sprites to a set of <img> elements ───
-//
-//  ids = {
-//    body:   'db-bodyImg',    // required
-//    race:   'db-raceImg',    // required (hidden when no race overlay)
-//    hair:   'db-hairImg',    // required
-//    outfit: 'db-outfitImg',  // required
-//  }
-//  scale = 'large' | 'small'
-//
 function applyCharacterSprites(char, ids, scale) {
   scale = scale || 'small';
   const paths = getCharacterSpritePaths(char);

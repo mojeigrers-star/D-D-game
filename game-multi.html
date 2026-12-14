@@ -6,6 +6,7 @@
 <title>The Realm Awakens — D&D</title>
 <link href="https://fonts.googleapis.com/css2?family=Uncial+Antiqua&family=Cinzel:wght@400;600;700;900&family=Cinzel+Decorative:wght@400;700&family=IM+Fell+English:ital@0;1&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="character-utils.js"></script>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -841,10 +842,16 @@ const user     = localStorage.getItem('dnd_user') || 'Adventurer';
 const roomData = (() => { try { return JSON.parse(sessionStorage.getItem('dnd_room') || '{}'); } catch(e) { return {}; } })();
 const isHost   = !roomData.code || roomData.host === user;
 
-function loadCharacter(u) { try { return JSON.parse(localStorage.getItem('dnd_char_' + u) || 'null'); } catch(e) { return null; } }
-const character = loadCharacter(user) || { race: 'human', class: 'fighter', sex: 'male' };
-const statsRaw  = localStorage.getItem('dnd_stats_' + user);
-const stats     = statsRaw ? JSON.parse(statsRaw) : { level:1, xp:0, xpMax:100, str:10, dex:10, con:10, int:10, wis:10, cha:10, gold:0 };
+let character = { race: 'human', class: 'fighter', sex: 'male' };
+let stats     = { level:1, xp:0, xpMax:100, str:10, dex:10, con:10, int:10, wis:10, cha:10, gold:0 };
+
+function hydratePlayerState() {
+  const c = loadCharacter(user); // canonical cache key; migrates legacy dnd_char_
+  if (c) character = { ...character, ...c };
+  const st = loadStats(user);
+  if (st) stats = { ...stats, ...st };
+}
+hydratePlayerState();
 
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 
@@ -925,9 +932,12 @@ function hasMapItem() {
 /* ═══════════════════════════════════════════════════════
    HUD INIT
 ═══════════════════════════════════════════════════════ */
-document.getElementById('hudAvatar').textContent = charIcon();
-document.getElementById('hudName').textContent   = user;
-document.getElementById('hudSub').textContent    = `Lv.${stats.level} ${cap(character.race)} ${cap(character.class)}`;
+function applyHud() {
+  document.getElementById('hudAvatar').textContent = charIcon();
+  document.getElementById('hudName').textContent   = user;
+  document.getElementById('hudSub').textContent    = `Lv.${stats.level} ${cap(character.race)} ${cap(character.class)}`;
+}
+applyHud();
 document.getElementById('statGold').textContent  = stats.gold || 0;
 document.getElementById('valXp').textContent     = `${stats.xp||0}/${stats.xpMax||100}`;
 document.getElementById('barXp').style.width     = ((stats.xp||0)/(stats.xpMax||100)*100) + '%';
@@ -2089,6 +2099,10 @@ window.addEventListener('resize',()=>{ if(offC){ renderToScreen(); if(minimapVis
 ═══════════════════════════════════════════════════════ */
 window.addEventListener('load',async()=>{
   document.getElementById('loadOverlay').classList.remove('hidden');
+  setMsg('Syncing adventurer...'); setP(2);
+  await charUtilsSyncFromServer(user); // server source of truth; uploads local/legacy cache if server empty
+  hydratePlayerState();
+  applyHud();
   giveStarterItems();
   let seed;
   if(isHost){
